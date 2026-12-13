@@ -475,6 +475,21 @@ body{background:var(--amb),var(--ink);background-attachment:fixed}
   .bk-info h2{font-size:28px}
   .bk-stage{bottom:150px}
 }
+
+/* phone fixes: short tab names, bigger targets, camera bubble */
+.tab .ts{display:none}
+@media (max-width:700px){
+  .bar .tabs{overflow:visible;justify-content:space-between;gap:2px}
+  .bar .tab{padding:7px 7px;font-size:13px}
+  .bar .tab .tl{display:none}.bar .tab .ts{display:inline}
+  body[data-mode=dash] #world .btn{min-height:44px;padding:11px 18px}
+  body[data-mode=dash] .todo{padding-block:12px}
+  body[data-mode=dash] .nr-row{gap:12px}
+  .monitor{width:84px;height:84px;border-radius:50%;right:12px;bottom:12px;box-shadow:0 8px 20px rgb(0 0 0 / .5);opacity:.92;transition:width .2s,height .2s,border-radius .2s}
+  .monitor .vid{aspect-ratio:auto;height:100%}
+  .monitor.big{width:180px;height:135px;border-radius:16px}
+}
+@media (max-width:390px){.bar .tabs{overflow-x:auto}.bar .tab{padding:6px 5px;font-size:12px}}
 /* keep all six page tabs visible on laptop-size windows */
 @media (max-width:1380px){.bar{gap:10px}.tab{padding:7px 10px}}
 @media (max-width:1150px){.chip{display:none}}
@@ -608,13 +623,13 @@ body{background:var(--amb),var(--ink);background-attachment:fixed}
 <header class="bar">
   <button class="brand" id="brandBtn" title="Back to the welcome screen"><i></i><span>Gesture Deck</span></button>
   <div class="tabs" role="group" aria-label="Mode">
-    <button class="tab" data-mode="dash" aria-pressed="true">Home</button>
-    <button class="tab" data-mode="gym" aria-pressed="false">Hand Gym</button>
-    <button class="tab" data-mode="game" aria-pressed="false">Target Rush</button>
-    <button class="tab" data-mode="slice" aria-pressed="false">Slice</button>
-    <button class="tab" data-mode="booth" aria-pressed="false">Photo Booth</button>
-    <button class="tab" data-mode="books" aria-pressed="false">Books</button>
-    <button class="tab" data-mode="settings" aria-pressed="false">Settings</button>
+    <button class="tab" data-mode="dash" aria-pressed="true"><span class="tl">Home</span><span class="ts">Home</span></button>
+    <button class="tab" data-mode="gym" aria-pressed="false"><span class="tl">Hand Gym</span><span class="ts">Gym</span></button>
+    <button class="tab" data-mode="game" aria-pressed="false"><span class="tl">Target Rush</span><span class="ts">Rush</span></button>
+    <button class="tab" data-mode="slice" aria-pressed="false"><span class="tl">Slice</span><span class="ts">Slice</span></button>
+    <button class="tab" data-mode="booth" aria-pressed="false"><span class="tl">Photo Booth</span><span class="ts">Booth</span></button>
+    <button class="tab" data-mode="books" aria-pressed="false"><span class="tl">Books</span><span class="ts">Books</span></button>
+    <button class="tab" data-mode="settings" aria-pressed="false"><span class="tl">Settings</span><span class="ts">Settings</span></button>
   </div>
   <div class="spacer"></div>
   <div class="chip" id="status"><b></b><span>Mouse mode</span></div>
@@ -1664,6 +1679,7 @@ function touchUp(e){
     if(id==='mouse') mouseDown=false; trails.delete(id); pointerUp(id); }
 }
 addEventListener('touchend', touchUp); addEventListener('touchcancel', touchUp);
+$('#monitor').addEventListener('click', ()=>{ if(phone()) $('#monitor').classList.toggle('big'); });
 stage.addEventListener('wheel', e=>{
   if(mode!=='dash') return; e.preventDefault();
   const dv=e.deltaY||e.deltaX;
@@ -2014,8 +2030,11 @@ function thresholds(){
   };
 }
 function toScreenN(nx,ny){
-  const reach=.4+settings.reach*.4, mx=(1-reach)/2, my=(1-reach)/2;
-  return { x: clamp01(((1-nx)-mx)/reach)*innerWidth, y: clamp01((ny-my)/reach)*innerHeight };
+  const reach=.4+settings.reach*.4, mx=(1-reach)/2;
+  // match the up/down speed to the sideways speed, so a tall phone screen doesn't make the cursor jumpy
+  const vw=video.videoWidth||640, vh=video.videoHeight||480;
+  const ry=Math.min(1, Math.max(reach, reach*(innerHeight/innerWidth)*(vw/vh)*.85)), my=(1-ry)/2;
+  return { x: clamp01(((1-nx)-mx)/reach)*innerWidth, y: clamp01((ny-my)/ry)*innerHeight };
 }
 function freeSlot(){ const used=new Set(Object.values(hands).map(h=>h.slot)); return used.has(0)?1:0; }
 
@@ -2047,12 +2066,14 @@ function updateHand(id, L, now){
   if(anchor==='tip'){ h.off.x*=.85; h.off.y*=.85; }
   tx+=h.off.x; ty+=h.off.y;
   const d=Math.hypot(tx-h.x,ty-h.y);
-  const a=Math.min(1, (.55-settings.smooth*.4) + d/220);
+  const small = innerWidth<=700;
+  const a=Math.min(1, (.55-settings.smooth*.4)*(small?.7:1) + d/(small?320:220));
   const closing = !h.gest && m.ratio<th.T+.25;           // steady the cursor while fingers close
-  const k = closing ? a*.35 : a;
+  const k = closing ? a*(small?.12:.35) : a;
   h.x += (tx-h.x)*k; h.y += (ty-h.y)*k;
 
   const el=curEls[h.slot];
+  (h.past||(h.past=[])).push({x:h.x,y:h.y,t:now}); while(h.past.length && now-h.past[0].t>400) h.past.shift();
   el.style.transform=`translate(${h.x}px,${h.y}px)`;
   pushTrail(id,h.x,h.y,now);
   const isPrimary = primaryHand()===h;
@@ -2078,7 +2099,9 @@ function updateHand(id, L, now){
     const usePinch = settings.clickBy!=='dwell';
     const pinchShape = m.ratio<th.T && m.ext[0]>th.idxSplit-.05;
     h.pc = pinchShape ? h.pc+1 : 0;
-    if(usePinch && !h.gest && h.pc>=2 && !cm){ h.gest='pinch'; unhover(id); h.dwellT=null; pulse(el); if(carry && isPrimary) endCarry(); else pointerDown(id,h.x,h.y,'pinch'); }
+    if(usePinch && !h.gest && h.pc>=2 && !cm){ h.gest='pinch'; unhover(id); h.dwellT=null; pulse(el);
+      const aim=(h.past||[]).find(p=>now-p.t<=200); if(aim){ h.x=aim.x; h.y=aim.y; el.style.transform=`translate(${h.x}px,${h.y}px)`; }   // click where you were pointing before the fingers closed
+      if(carry && isPrimary) endCarry(); else pointerDown(id,h.x,h.y,'pinch'); }
     else if(h.gest==='pinch' && (m.ratio>th.T+th.rel || !usePinch)){ h.gest=null; pointerUp(id); }
     else if(h.gest==='pinch') pointerMove(id,h.x,h.y);
   }
@@ -2094,9 +2117,10 @@ function dwell(h, el, now){
   if(settings.clickBy==='pinch'){ setDwell(el,0); return; }
   const t = hit(h.x,h.y); const target = t && t.closest(TAPPABLE);
   if(mode==='game' && settings.clickBy==='dwell') game.touch(h.x,h.y);
-  if(target!==h.dwellT){ h.dwellT=target; h.dwellStart=now; h.dwellFired=false; }
+  const pv=(h.past||[]).find(q=>now-q.t<=150), moving = pv && Math.hypot(h.x-pv.x,h.y-pv.y)>(innerWidth<=700?10:18);
+  if(target!==h.dwellT || moving){ h.dwellT=target; h.dwellStart=now; h.dwellFired=false; }
   if(!target || h.dwellFired){ setDwell(el,0); return; }
-  const p = (now-h.dwellStart)/DWELL_MS;
+  const p = (now-h.dwellStart)/(innerWidth<=700?1400:DWELL_MS);
   setDwell(el, Math.min(1,p));
   if(p>=1){ h.dwellFired=true; setDwell(el,0); target.click(); flash(target); pulse(el); beep(1200,.03,.06,'triangle'); }
 }
